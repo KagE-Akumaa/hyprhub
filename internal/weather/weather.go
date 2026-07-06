@@ -1,0 +1,161 @@
+// Package weather contains weather information for the user's city from the config file
+package weather
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+)
+
+// NOTE: encoding/json can only set exported fields.
+
+// Location struct used to get he latitude and longitude from json This means Lotitude and Longitude are fields of type float64 which corresponds to the json latitude and longitude
+type Location struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+}
+type GeoResponse struct {
+	Results []Location `json:"results"`
+}
+type CurrentTemp struct {
+	Temperature float64 `json:"temperature_2m"`
+}
+type MinMaxTemp struct {
+	MaxTemp []float64 `json:"temperature_2m_max"`
+	MinTemp []float64 `json:"temperature_2m_min"`
+}
+type WeatherResponse struct {
+	Current      CurrentTemp `json:"current"`
+	MinMaxResult MinMaxTemp  `json:"daily"`
+}
+
+type Weather struct {
+	cacheDir string
+	city     string
+
+	latitude  float64
+	longitude float64
+
+	client *http.Client
+}
+
+func geocode(city string, client *http.Client) (float64, float64, error) {
+
+	// Step 1 Make a base url url.Parse() will parse a raw url into a structured url
+	base, _ := url.Parse("https://geocoding-api.open-meteo.com/v1/search")
+
+	// Step 2 Add the query parameters url.Values is a map of key value pairs
+	params := url.Values{}
+	params.Add("name", city)
+	params.Add("count", "1")
+	params.Add("language", "en")
+	params.Add("format", "json")
+
+	// Step 3 Attach parameters to the base url
+	base.RawQuery = params.Encode()
+
+	// Step 4 Extract the url
+	url := base.String()
+
+	// Step 5 Make a get request on the url
+	res, err := client.Get(url)
+
+	if err != nil {
+		return 0, 0, fmt.Errorf("failed to get latitude and longitude: %w", err)
+	}
+	defer res.Body.Close()
+	var geo GeoResponse
+	decoder := json.NewDecoder(res.Body)
+	err = decoder.Decode(&geo)
+
+	if err != nil {
+		return 0, 0, fmt.Errorf("failed to get latitude and longitude: %w", err)
+	}
+
+	if len(geo.Results) != 0 {
+		return geo.Results[0].Latitude, geo.Results[0].Longitude, nil
+	}
+
+	return 0, 0, fmt.Errorf("city %q not found", city)
+
+}
+func NewWeather(cacheDir string, city string) (*Weather, error) {
+	// Initialize the http client
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+	}
+	// Get the latitude and longitude for the city
+	latitude, longitude, err := geocode(city, client)
+	if err != nil {
+		return &Weather{}, fmt.Errorf("failed to get latitude and longitude: %w", err)
+	}
+	return &Weather{
+		cacheDir:  cacheDir,
+		city:      city,
+		latitude:  latitude,
+		longitude: longitude,
+		client:    client,
+	}, nil
+}
+
+func (weather *Weather) Update() error {
+
+	// Step 1 Build the base Url
+	base, _ := url.Parse("https://api.open-meteo.com/v1/forecast")
+	// https://api.open-meteo.com/v1/forecast?latitude=31.1044&longitude=77.1666&daily=temperature_2m_max,temperature_2m_min&current=temperature_2m&timezone=auto&forecast_days=1
+
+	// Step 2 Add the query parameters url.Values is a map of key value pairs
+	params := url.Values{}
+	params.Add("latitude", strconv.FormatFloat(weather.latitude, 'f', -1, 64))
+	params.Add("longitude", strconv.FormatFloat(weather.longitude, 'f', -1, 64))
+	params.Add("daily", "temperature_2m_max,temperature_2m_min")
+	params.Add("current", "temperature_2m")
+	params.Add("timezone", "auto")
+	params.Add("forecast_days", "1")
+
+	// Step 3 Attach parameters to the base url
+	base.RawQuery = params.Encode()
+
+	// Step 4 Extract the url
+	url := base.String()
+
+	// Step 5 Make a get request
+	res, err := weather.client.Get(url)
+
+	if err != nil {
+		return fmt.Errorf("failed to get weather information: %w", err)
+	}
+	defer res.Body.Close()
+
+	var weatherResult WeatherResponse
+	decoder := json.NewDecoder(res.Body)
+	err = decoder.Decode(&weatherResult)
+
+	if err != nil {
+		return fmt.Errorf("failed to load weather information: %w", err)
+	}
+
+	// Step 6 Write this data in a file
+
+	path := filepath.Join(weather.cacheDir, "weather.txt")
+
+	// Using %g to print the numbers cleanly without trailing zeros
+	text := fmt.Sprintf("%g %g %g",
+		weatherResult.Current.Temperature,
+		weatherResult.MinMaxResult.MaxTemp[0],
+		weatherResult.MinMaxResult.MinTemp[0],
+	)
+
+	err = os.WriteFile(path, []byte(text), 0600)
+
+	if err != nil {
+		return fmt.Errorf("failed to write data in weather.txt: %w", err)
+	}
+
+	return nil
+}
