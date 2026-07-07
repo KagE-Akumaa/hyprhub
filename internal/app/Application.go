@@ -8,13 +8,16 @@ import (
 	"hyprhub/internal/weather"
 	"os"
 	"path/filepath"
+	"sync"
 )
+
+type Module interface {
+	Update() error
+}
 
 type Application struct {
 	cacheDir string
-	memory   *memory.Memory
-	battery  *battery.Battery
-	weather  *weather.Weather
+	modules  []Module
 }
 
 func NewApplication() (*Application, error) {
@@ -39,45 +42,44 @@ func NewApplication() (*Application, error) {
 		return nil, fmt.Errorf("failed to create cache directory: %w", err)
 	}
 
+	// Step 4 Create the modules for initialzation
 	city := "Shimla"
 	weather, err := weather.NewWeather(path, city)
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create weather object: %w", err)
 	}
-
-	// Step 4 Create the modules for initialzation
+	var modules []Module
+	modules = append(modules, memory.NewMemory(path), battery.NewBattery(path), weather)
 	return &Application{
 		cacheDir: path,
-		memory:   memory.NewMemory(path),
-		battery:  battery.NewBattery(path),
-		weather:  weather,
+		modules:  modules,
 	}, nil
 }
+func updateModule(wg *sync.WaitGroup, module Module) {
+	// Step 3 use defer to decrement the counter
+	defer wg.Done()
 
+	if err := module.Update(); err != nil {
+		fmt.Printf("module update failed: %v\n", err)
+	}
+
+}
 func (app *Application) Run() {
 	fmt.Println("hyprhub started")
 	fmt.Println(app.cacheDir)
 
-	err := app.memory.Update()
+	var wg sync.WaitGroup
 
-	if err != nil {
-		fmt.Println(err)
-		return
+	for _, module := range app.modules {
+
+		// Step 1 Increment the counter
+		wg.Add(1)
+
+		// Step 2 Define the function
+		go updateModule(&wg, module)
+
 	}
-
-	err = app.battery.Update()
-
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-
-	err = app.weather.Update()
-
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-
+	// Step 4 Wait for the counter to reach 0
+	wg.Wait()
 }
