@@ -7,6 +7,7 @@ import (
 	"hyprhub/internal/memory"
 	"hyprhub/internal/module"
 	"hyprhub/internal/scheduler"
+	"hyprhub/internal/wallpaper"
 	"hyprhub/internal/weather"
 	"os"
 	"path/filepath"
@@ -47,8 +48,15 @@ func NewApplication() (*Application, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create weather object: %w", err)
 	}
+	// NOTE: This is temporary
+	wallPath := "/home/akumaa/Wallpapers"
+	wallpaper, err := wallpaper.NewWallpaper(path, wallPath)
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to create wallpaper object: %w", err)
+	}
 	var modules []module.Module
-	modules = append(modules, memory.NewMemory(path), battery.NewBattery(path), weather)
+	modules = append(modules, memory.NewMemory(path), battery.NewBattery(path), weather, wallpaper)
 	return &Application{
 		cacheDir: path,
 		modules:  modules,
