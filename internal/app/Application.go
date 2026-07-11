@@ -5,19 +5,17 @@ import (
 	"fmt"
 	"hyprhub/internal/battery"
 	"hyprhub/internal/memory"
+	"hyprhub/internal/module"
+	"hyprhub/internal/scheduler"
 	"hyprhub/internal/weather"
 	"os"
 	"path/filepath"
-	"sync"
+	"time"
 )
-
-type Module interface {
-	Update() error
-}
 
 type Application struct {
 	cacheDir string
-	modules  []Module
+	modules  []module.Module
 }
 
 func NewApplication() (*Application, error) {
@@ -49,37 +47,21 @@ func NewApplication() (*Application, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create weather object: %w", err)
 	}
-	var modules []Module
+	var modules []module.Module
 	modules = append(modules, memory.NewMemory(path), battery.NewBattery(path), weather)
 	return &Application{
 		cacheDir: path,
 		modules:  modules,
 	}, nil
 }
-func updateModule(wg *sync.WaitGroup, module Module) {
-	// Step 3 use defer to decrement the counter
-	defer wg.Done()
 
-	if err := module.Update(); err != nil {
-		fmt.Printf("module update failed: %v\n", err)
-	}
-
-}
 func (app *Application) Run() {
 	fmt.Println("hyprhub started")
 	fmt.Println(app.cacheDir)
 
-	var wg sync.WaitGroup
+	// create a scheduler
+	// NOTE: time.Interval is initially in nanosecods
+	sched := scheduler.NewScheduler(app.modules, 3*time.Second)
 
-	for _, module := range app.modules {
-
-		// Step 1 Increment the counter
-		wg.Add(1)
-
-		// Step 2 Define the function
-		go updateModule(&wg, module)
-
-	}
-	// Step 4 Wait for the counter to reach 0
-	wg.Wait()
+	sched.Run()
 }
