@@ -4,6 +4,7 @@ package weather
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -42,12 +43,14 @@ type Weather struct {
 	longitude float64
 
 	client *http.Client
+
+	forecastBaseURL string
 }
 
-func geocode(city string, client *http.Client) (float64, float64, error) {
+func geocode(city string, client *http.Client, baseURL string) (float64, float64, error) {
 
 	// Step 1 Make a base url url.Parse() will parse a raw url into a structured url
-	base, _ := url.Parse("https://geocoding-api.open-meteo.com/v1/search")
+	base, _ := url.Parse(baseURL)
 
 	// Step 2 Add the query parameters url.Values is a map of key value pairs
 	params := url.Values{}
@@ -69,6 +72,9 @@ func geocode(city string, client *http.Client) (float64, float64, error) {
 		return 0, 0, fmt.Errorf("failed to get latitude and longitude: %w", err)
 	}
 	defer res.Body.Close()
+	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
+		return 0, 0, fmt.Errorf("geocoding request failed: status %d: %s", res.StatusCode, responseSnippet(res.Body))
+	}
 	var geo GeoResponse
 	decoder := json.NewDecoder(res.Body)
 	err = decoder.Decode(&geo)
@@ -90,23 +96,24 @@ func NewWeather(cacheDir string, city string) (*Weather, error) {
 		Timeout: 10 * time.Second,
 	}
 	// Get the latitude and longitude for the city
-	latitude, longitude, err := geocode(city, client)
+	latitude, longitude, err := geocode(city, client, "https://geocoding-api.open-meteo.com/v1/search")
 	if err != nil {
 		return &Weather{}, fmt.Errorf("failed to get latitude and longitude: %w", err)
 	}
 	return &Weather{
-		cacheDir:  cacheDir,
-		city:      city,
-		latitude:  latitude,
-		longitude: longitude,
-		client:    client,
+		cacheDir:        cacheDir,
+		city:            city,
+		latitude:        latitude,
+		longitude:       longitude,
+		client:          client,
+		forecastBaseURL: "https://api.open-meteo.com/v1/forecast",
 	}, nil
 }
 
 func (weather *Weather) Update() error {
 
 	// Step 1 Build the base Url
-	base, _ := url.Parse("https://api.open-meteo.com/v1/forecast")
+	base, _ := url.Parse(weather.forecastBaseURL)
 	// https://api.open-meteo.com/v1/forecast?latitude=31.1044&longitude=77.1666&daily=temperature_2m_max,temperature_2m_min&current=temperature_2m&timezone=auto&forecast_days=1
 
 	// Step 2 Add the query parameters url.Values is a map of key value pairs
@@ -131,6 +138,9 @@ func (weather *Weather) Update() error {
 		return fmt.Errorf("failed to get weather information: %w", err)
 	}
 	defer res.Body.Close()
+	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("weather request failed: status %d: %s", res.StatusCode, responseSnippet(res.Body))
+	}
 
 	var weatherResult WeatherResponse
 	decoder := json.NewDecoder(res.Body)
@@ -138,6 +148,9 @@ func (weather *Weather) Update() error {
 
 	if err != nil {
 		return fmt.Errorf("failed to load weather information: %w", err)
+	}
+	if len(weatherResult.MinMaxResult.MaxTemp) == 0 || len(weatherResult.MinMaxResult.MinTemp) == 0 {
+		return fmt.Errorf("weather response missing daily temperature data")
 	}
 
 	// Step 6 Write this data in a file
@@ -158,4 +171,12 @@ func (weather *Weather) Update() error {
 	}
 
 	return nil
+}
+
+func responseSnippet(body io.Reader) string {
+	if body == nil {
+		return ""
+	}
+	snippet, _ := io.ReadAll(io.LimitReader(body, 512))
+	return string(snippet)
 }
