@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,15 +16,18 @@ type stats struct {
 	status   string
 }
 type Battery struct {
-	cacheDir string
+	cacheDir        string
+	powerSupplyPath string
 }
 
 func NewBattery(cacheDir string) *Battery {
 
-	return &Battery{cacheDir: cacheDir}
+	return &Battery{cacheDir: cacheDir,
+		powerSupplyPath: "/sys/class/power_supply/",
+	}
 }
-func batteryFileReader() (*os.File, error) {
-	file, err := os.Open("/sys/class/power_supply/BAT1/uevent")
+func batteryFileReader(powerSupplyPath string) (*os.File, error) {
+	file, err := os.Open(powerSupplyPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open the battery file: %w", err)
 	}
@@ -81,18 +85,65 @@ func batteryFileWriter(stats stats, cacheDir string) error {
 
 	return nil
 }
-func (battery *Battery) Update() error {
-	// Step 1 Read the /sys/class/power_supply/BAT1/uevent
 
-	file, err := batteryFileReader()
+func findBatteryDirectory(batteryPath string) (string, bool, error) {
+
+	// Goal: Find the directory where the type is battery
+
+	// Step 1 get the directories inside batteryPath
+	entries, err := os.ReadDir(batteryPath)
+
+	if err != nil {
+		return "", false, fmt.Errorf("failed to read the batteryPath: %q, %w", batteryPath, err)
+	}
+
+	for _, entry := range entries {
+		// Step 2 Get the directory name
+		dirName := filepath.Join(batteryPath, entry.Name())
+		// Step 3 Make the path for the type file
+		typeFilePath := filepath.Join(dirName, "type")
+
+		// NOTE: Used os.ReadFile() because type is a small file
+		typeFile, err := os.ReadFile(typeFilePath)
+		if err != nil {
+			// NOTE: Skip entries that don't expose a type attribute.
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return "", false, fmt.Errorf("failed to open the file: %q, %w", typeFilePath, err)
+		}
+
+		// Step 4 Compare the content of type file
+		if strings.TrimSpace(string(typeFile)) == "Battery" {
+			// NOTE: This API returns on the first "Battery" match
+			return dirName, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func (battery *Battery) Update() error {
+
+	// Step 1 Discover available power supply devices.
+	powerSupply, hasBattery, err := findBatteryDirectory(battery.powerSupplyPath)
+	if err != nil {
+		return err
+	}
+	// No battery was discovered. This is expected on desktops and some virtual machines.
+	if !hasBattery {
+		return nil
+	}
+
+	ueventPath := filepath.Join(powerSupply, "uevent")
+	file, err := batteryFileReader(ueventPath)
 
 	if err != nil {
 		return err
 	}
 
 	defer file.Close()
-	// Step 2 Parse the file
 
+	// Step 3 Parse the file
 	stats, err := batteryFileParser(file)
 
 	if err != nil {
@@ -108,3 +159,4 @@ func (battery *Battery) Update() error {
 
 	return nil
 }
+
