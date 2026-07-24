@@ -39,15 +39,15 @@ type Weather struct {
 	cacheDir string
 	city     string
 
-	latitude  float64
-	longitude float64
+	coordinates *Location
 
 	client *http.Client
 
 	forecastBaseURL string
+	geocodeBaseURL  string
 }
 
-func geocode(city string, client *http.Client, baseURL string) (float64, float64, error) {
+func geocode(city string, client *http.Client, baseURL string) (*Location, error) {
 
 	// Step 1 Make a base url url.Parse() will parse a raw url into a structured url
 	base, _ := url.Parse(baseURL)
@@ -69,25 +69,25 @@ func geocode(city string, client *http.Client, baseURL string) (float64, float64
 	res, err := client.Get(url)
 
 	if err != nil {
-		return 0, 0, fmt.Errorf("failed to get latitude and longitude: %w", err)
+		return nil, fmt.Errorf("failed to get latitude and longitude: %w", err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
-		return 0, 0, fmt.Errorf("geocoding request failed: status %d: %s", res.StatusCode, responseSnippet(res.Body))
+		return nil, fmt.Errorf("geocoding request failed: status %d: %s", res.StatusCode, responseSnippet(res.Body))
 	}
 	var geo GeoResponse
 	decoder := json.NewDecoder(res.Body)
 	err = decoder.Decode(&geo)
 
 	if err != nil {
-		return 0, 0, fmt.Errorf("failed to get latitude and longitude: %w", err)
+		return nil, fmt.Errorf("failed to get latitude and longitude: %w", err)
 	}
 
 	if len(geo.Results) != 0 {
-		return geo.Results[0].Latitude, geo.Results[0].Longitude, nil
+		return &geo.Results[0], nil
 	}
 
-	return 0, 0, fmt.Errorf("city %q not found", city)
+	return nil, fmt.Errorf("city %q not found", city)
 
 }
 func NewWeather(cacheDir string, city string) (*Weather, error) {
@@ -95,31 +95,35 @@ func NewWeather(cacheDir string, city string) (*Weather, error) {
 	client := &http.Client{
 		Timeout: 10 * time.Second,
 	}
-	// Get the latitude and longitude for the city
-	latitude, longitude, err := geocode(city, client, "https://geocoding-api.open-meteo.com/v1/search")
-	if err != nil {
-		return &Weather{}, fmt.Errorf("failed to get latitude and longitude: %w", err)
-	}
 	return &Weather{
 		cacheDir:        cacheDir,
 		city:            city,
-		latitude:        latitude,
-		longitude:       longitude,
 		client:          client,
 		forecastBaseURL: "https://api.open-meteo.com/v1/forecast",
+		geocodeBaseURL:  "https://geocoding-api.open-meteo.com/v1/search",
 	}, nil
 }
 
 func (weather *Weather) Update() error {
+	// Step 1 geocode if coordinates are unavailable
+	if weather.coordinates == nil {
+		// Get the latitude and longitude for the city
+		location, err := geocode(weather.city, weather.client, weather.geocodeBaseURL)
+		if err != nil {
+			return fmt.Errorf("failed to get latitude and longitude: %w", err)
+		}
 
-	// Step 1 Build the base Url
+		weather.coordinates = location
+
+	}
+	// Step 2 Build the base Url
 	base, _ := url.Parse(weather.forecastBaseURL)
 	// https://api.open-meteo.com/v1/forecast?latitude=31.1044&longitude=77.1666&daily=temperature_2m_max,temperature_2m_min&current=temperature_2m&timezone=auto&forecast_days=1
 
 	// Step 2 Add the query parameters url.Values is a map of key value pairs
 	params := url.Values{}
-	params.Add("latitude", strconv.FormatFloat(weather.latitude, 'f', -1, 64))
-	params.Add("longitude", strconv.FormatFloat(weather.longitude, 'f', -1, 64))
+	params.Add("latitude", strconv.FormatFloat(weather.coordinates.Latitude, 'f', -1, 64))
+	params.Add("longitude", strconv.FormatFloat(weather.coordinates.Longitude, 'f', -1, 64))
 	params.Add("daily", "temperature_2m_max,temperature_2m_min")
 	params.Add("current", "temperature_2m")
 	params.Add("timezone", "auto")
