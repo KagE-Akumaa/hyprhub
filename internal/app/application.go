@@ -63,13 +63,20 @@ func NewApplication() (*Application, error) {
 	}, nil
 }
 
-func (app *Application) Run() {
+func (app *Application) Run() error {
 	fmt.Println("hyprhub started")
 	fmt.Println(app.cacheDir)
 
 	// create a scheduler
 	// NOTE: time.Interval is initially in nanosecods
-	sched := scheduler.NewScheduler(app.modules, 3*time.Second)
+	sched, err := scheduler.NewScheduler(app.modules, 3*time.Second)
+	if err != nil {
+		return fmt.Errorf("failed to create scheduler: %w", err)
+	}
 
-	sched.Run()
+	if err := sched.Run(); err != nil {
+		return fmt.Errorf("failed to run scheduler: %w", err)
+	}
+
+	return nil
 }

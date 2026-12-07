@@ -14,6 +14,9 @@ func main() {
 		return
 	}
 
-	application.Run()
+	if err := application.Run(); err != nil {
+		fmt.Println(err)
+		return
+	}
 
 }
