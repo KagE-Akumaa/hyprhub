@@ -4,6 +4,7 @@ package wallpaper
 import (
 	"errors"
 	"fmt"
+	"hyprhub/internal/cache"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -93,7 +94,7 @@ func chooseWallpaper(wallArray []string) string {
 func fileWriter(cacheDir string, data string) error {
 	path := filepath.Join(cacheDir, "wallpaper.txt")
 
-	err := os.WriteFile(path, []byte(data), 0600)
+	err := cache.WriteFile(path, []byte(data))
 
 	if err != nil {
 		return fmt.Errorf("failed to write data in wallpaper.txt: %w", err)
