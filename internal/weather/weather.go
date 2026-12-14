@@ -4,10 +4,10 @@ package weather
 import (
 	"encoding/json"
 	"fmt"
+	"hyprhub/internal/cache"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -168,7 +168,7 @@ func (weather *Weather) Update() error {
 		weatherResult.MinMaxResult.MinTemp[0],
 	)
 
-	err = os.WriteFile(path, []byte(text), 0600)
+	err = cache.WriteFile(path, []byte(text))
 
 	if err != nil {
 		return fmt.Errorf("failed to write data in weather.txt: %w", err)

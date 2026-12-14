@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"hyprhub/internal/cache"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -89,7 +90,7 @@ func fileWriter(mpp map[string]string, cacheDir string) error {
 	path := filepath.Join(cacheDir, "memory.txt")
 
 	text := fmt.Appendf(nil, "🧠 %.2f / %.2f\n", usedGB, totalGB)
-	err = os.WriteFile(path, text, 0600)
+	err = cache.WriteFile(path, text)
 
 	if err != nil {
 		return fmt.Errorf("failed to write data in memory.txt: %w", err)

@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"hyprhub/internal/cache"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -77,7 +78,7 @@ func batteryFileWriter(stats stats, cacheDir string) error {
 	path := filepath.Join(cacheDir, "battery.txt")
 	text := "🔋 " + stats.capacity + "% " + stats.status
 
-	err := os.WriteFile(path, []byte(text), 0600)
+	err := cache.WriteFile(path, []byte(text))
 
 	if err != nil {
 		return fmt.Errorf("failed to write data in battery.txt: %w", err)
