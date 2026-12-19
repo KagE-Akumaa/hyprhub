@@ -3,6 +3,7 @@ package memory
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -98,7 +99,10 @@ func fileWriter(mpp map[string]string, cacheDir string) error {
 	return nil
 
 }
-func (mem *Memory) Update() error {
+func (mem *Memory) Update(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	// Step 1 Read the /proc/meminfo
 
 	file, err := fileReader()
@@ -118,6 +122,9 @@ func (mem *Memory) Update() error {
 	}
 
 	// Step 3 Write the data to memory.txt
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	err = fileWriter(mpp, mem.cacheDir)
 
 	if err != nil {

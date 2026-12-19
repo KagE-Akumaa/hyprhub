@@ -2,6 +2,7 @@
 package wallpaper
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -100,13 +101,19 @@ func fileWriter(cacheDir string, data string) error {
 	}
 	return nil
 }
-func (wall *Wallpaper) Update() error {
+func (wall *Wallpaper) Update(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	wallpaper := chooseWallpaper(wall.wallArray)
 	if len(wall.wallArray) > 1 {
 		for wall.lastWallpaper == wallpaper {
 			wallpaper = chooseWallpaper(wall.wallArray)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	err := fileWriter(wall.cacheDir, wallpaper)
 
