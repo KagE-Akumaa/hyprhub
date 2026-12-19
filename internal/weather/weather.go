@@ -2,6 +2,7 @@
 package weather
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,27 +48,21 @@ type Weather struct {
 	geocodeBaseURL  string
 }
 
-func geocode(city string, client *http.Client, baseURL string) (*Location, error) {
+func geocode(ctx context.Context, city string, client *http.Client, baseURL string) (*Location, error) {
 
-	// Step 1 Make a base url url.Parse() will parse a raw url into a structured url
-	base, _ := url.Parse(baseURL)
-
-	// Step 2 Add the query parameters url.Values is a map of key value pairs
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create geocoding request: %w", err)
+	}
 	params := url.Values{}
 	params.Add("name", city)
 	params.Add("count", "1")
 	params.Add("language", "en")
 	params.Add("format", "json")
 
-	// Step 3 Attach parameters to the base url
-	base.RawQuery = params.Encode()
+	req.URL.RawQuery = params.Encode()
 
-	// Step 4 Extract the url
-	url := base.String()
-
-	// Step 5 Make a get request on the url
-	res, err := client.Get(url)
-
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get latitude and longitude: %w", err)
 	}
@@ -104,11 +99,14 @@ func NewWeather(cacheDir string, city string) (*Weather, error) {
 	}, nil
 }
 
-func (weather *Weather) Update() error {
+func (weather *Weather) Update(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	// Step 1 geocode if coordinates are unavailable
 	if weather.coordinates == nil {
 		// Get the latitude and longitude for the city
-		location, err := geocode(weather.city, weather.client, weather.geocodeBaseURL)
+		location, err := geocode(ctx, weather.city, weather.client, weather.geocodeBaseURL)
 		if err != nil {
 			return fmt.Errorf("failed to get latitude and longitude: %w", err)
 		}
@@ -116,11 +114,10 @@ func (weather *Weather) Update() error {
 		weather.coordinates = location
 
 	}
-	// Step 2 Build the base Url
-	base, _ := url.Parse(weather.forecastBaseURL)
-	// https://api.open-meteo.com/v1/forecast?latitude=31.1044&longitude=77.1666&daily=temperature_2m_max,temperature_2m_min&current=temperature_2m&timezone=auto&forecast_days=1
-
-	// Step 2 Add the query parameters url.Values is a map of key value pairs
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, weather.forecastBaseURL, nil)
+	if err != nil {
+		return fmt.Errorf("failed to create forecast request: %w", err)
+	}
 	params := url.Values{}
 	params.Add("latitude", strconv.FormatFloat(weather.coordinates.Latitude, 'f', -1, 64))
 	params.Add("longitude", strconv.FormatFloat(weather.coordinates.Longitude, 'f', -1, 64))
@@ -129,15 +126,9 @@ func (weather *Weather) Update() error {
 	params.Add("timezone", "auto")
 	params.Add("forecast_days", "1")
 
-	// Step 3 Attach parameters to the base url
-	base.RawQuery = params.Encode()
+	req.URL.RawQuery = params.Encode()
 
-	// Step 4 Extract the url
-	url := base.String()
-
-	// Step 5 Make a get request
-	res, err := weather.client.Get(url)
-
+	res, err := weather.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("failed to get weather information: %w", err)
 	}
@@ -168,6 +159,9 @@ func (weather *Weather) Update() error {
 		weatherResult.MinMaxResult.MinTemp[0],
 	)
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	err = os.WriteFile(path, []byte(text), 0600)
 
 	if err != nil {

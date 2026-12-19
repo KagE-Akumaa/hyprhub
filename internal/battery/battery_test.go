@@ -202,7 +202,7 @@ func TestBatteryUpdate_ValidBattery(t *testing.T) {
 	writeFile(t, filepath.Join(powerSupplyPath, "BAT0", "uevent"), "POWER_SUPPLY_STATUS=Charging\nPOWER_SUPPLY_CAPACITY=85\n")
 
 	b := &Battery{cacheDir: t.TempDir(), powerSupplyPath: powerSupplyPath}
-	if err := b.Update(); err != nil {
+	if err := b.Update(t.Context()); err != nil {
 		t.Fatalf("Update() error = %v", err)
 	}
 
@@ -217,7 +217,7 @@ func TestBatteryUpdate_ValidBattery(t *testing.T) {
 
 func TestBatteryUpdate_NoBattery(t *testing.T) {
 	b := &Battery{cacheDir: t.TempDir(), powerSupplyPath: createPowerSupply(t, map[string]string{"AC": "Mains\n"})}
-	if err := b.Update(); err != nil {
+	if err := b.Update(t.Context()); err != nil {
 		t.Fatalf("Update() error = %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(b.cacheDir, "battery.txt")); !errors.Is(err, os.ErrNotExist) {
@@ -264,7 +264,7 @@ func TestBatteryUpdate_Errors(t *testing.T) {
 			tt.setup(t, powerSupplyPath, cacheDir)
 
 			b := &Battery{cacheDir: cacheDir, powerSupplyPath: powerSupplyPath}
-			err := b.Update()
+			err := b.Update(t.Context())
 			if err == nil {
 				t.Fatal("Update() error = nil, want non-nil")
 			}

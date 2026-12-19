@@ -1,6 +1,8 @@
 // Package module interface for different modules
 package module
 
+import "context"
+
 type Module interface {
-	Update() error
+	Update(context.Context) error
 }

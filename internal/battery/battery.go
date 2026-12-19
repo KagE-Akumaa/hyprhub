@@ -3,6 +3,7 @@ package battery
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -122,7 +123,10 @@ func findBatteryDirectory(batteryPath string) (string, bool, error) {
 	return "", false, nil
 }
 
-func (battery *Battery) Update() error {
+func (battery *Battery) Update(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	// Step 1 Discover available power supply devices.
 	powerSupply, hasBattery, err := findBatteryDirectory(battery.powerSupplyPath)
@@ -151,6 +155,9 @@ func (battery *Battery) Update() error {
 	}
 
 	// Step 4 Write the stats into the battery.txt
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	err = batteryFileWriter(stats, battery.cacheDir)
 
 	if err != nil {
@@ -159,4 +166,3 @@ func (battery *Battery) Update() error {
 
 	return nil
 }
-

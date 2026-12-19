@@ -2,6 +2,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"hyprhub/internal/battery"
 	"hyprhub/internal/memory"
@@ -63,7 +64,7 @@ func NewApplication() (*Application, error) {
 	}, nil
 }
 
-func (app *Application) Run() {
+func (app *Application) Run(ctx context.Context) {
 	fmt.Println("hyprhub started")
 	fmt.Println(app.cacheDir)
 
@@ -71,5 +72,5 @@ func (app *Application) Run() {
 	// NOTE: time.Interval is initially in nanosecods
 	sched := scheduler.NewScheduler(app.modules, 3*time.Second)
 
-	sched.Run()
+	sched.Run(ctx)
 }

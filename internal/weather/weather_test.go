@@ -1,11 +1,14 @@
 package weather
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 const validGeocodeResponse = `{"results":[{"latitude":12.34,"longitude":56.78}]}`
@@ -87,13 +90,13 @@ func TestUpdate_GeocodesOnceCachesCoordinatesAndFetchesForecast(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	if err := w.Update(); err != nil {
+	if err := w.Update(t.Context()); err != nil {
 		t.Fatalf("first Update() error = %v", err)
 	}
 	if w.coordinates == nil {
 		t.Fatal("coordinates = nil after successful geocoding")
 	}
-	if err := w.Update(); err != nil {
+	if err := w.Update(t.Context()); err != nil {
 		t.Fatalf("second Update() error = %v", err)
 	}
 	if got, want := geocodeCalls, 1; got != want {
@@ -135,7 +138,7 @@ func TestUpdate_RetriesGeocodingAfterStartupFailure(t *testing.T) {
 	if w.coordinates != nil {
 		t.Fatal("NewWeather() initialized coordinates before Update()")
 	}
-	if err := w.Update(); err == nil {
+	if err := w.Update(t.Context()); err == nil {
 		t.Fatal("first Update() error = nil, want geocoding failure")
 	}
 	if w.coordinates != nil {
@@ -143,7 +146,7 @@ func TestUpdate_RetriesGeocodingAfterStartupFailure(t *testing.T) {
 	}
 
 	geocodeAvailable = true
-	if err := w.Update(); err != nil {
+	if err := w.Update(t.Context()); err != nil {
 		t.Fatalf("second Update() error = %v", err)
 	}
 	if got, want := geocodeCalls, 2; got != want {
@@ -168,7 +171,7 @@ func TestUpdate_ForecastFailureAfterSuccessfulGeocoding(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	err := w.Update()
+	err := w.Update(t.Context())
 	if err == nil {
 		t.Fatal("Update() error = nil, want forecast failure")
 	}
@@ -190,7 +193,7 @@ func TestUpdate_MalformedGeocodingResponse(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	if err := w.Update(); err == nil {
+	if err := w.Update(t.Context()); err == nil {
 		t.Fatal("Update() error = nil, want malformed geocoding response error")
 	}
 	if w.coordinates != nil {
@@ -208,7 +211,7 @@ func TestUpdate_MalformedForecastResponse(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	if err := w.Update(); err == nil {
+	if err := w.Update(t.Context()); err == nil {
 		t.Fatal("Update() error = nil, want malformed forecast response error")
 	}
 }
@@ -223,7 +226,7 @@ func TestUpdate_EmptyDailyData(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	err := w.Update()
+	err := w.Update(t.Context())
 	if err == nil {
 		t.Fatal("Update() error = nil, want non-nil")
 	}
@@ -238,11 +241,65 @@ func TestGeocode_Non2xx(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := geocode("x", srv.Client(), srv.URL)
+	_, err := geocode(t.Context(), "x", srv.Client(), srv.URL)
 	if err == nil {
 		t.Fatal("geocode() error = nil, want non-nil")
 	}
 	if !strings.Contains(err.Error(), "status 500") {
 		t.Errorf("geocode() error = %q, want status", err)
+	}
+}
+
+func TestUpdateCancelsInFlightRequest(t *testing.T) {
+	for _, endpoint := range []string{"geocode", "forecast"} {
+		t.Run(endpoint, func(t *testing.T) {
+			started := make(chan struct{})
+			canceled := make(chan struct{})
+			w, srv := newTestWeather(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/"+endpoint {
+					t.Errorf("unexpected request to %s", r.URL.Path)
+					http.NotFound(rw, r)
+					return
+				}
+				close(started)
+				select {
+				case <-r.Context().Done():
+					close(canceled)
+				case <-time.After(5 * time.Second):
+					t.Error("server timed out waiting for request cancellation")
+				}
+			}))
+			defer srv.Close()
+			if endpoint == "forecast" {
+				w.coordinates = &Location{Latitude: 12.34, Longitude: 56.78}
+			}
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			result := make(chan error, 1)
+			go func() { result <- w.Update(ctx) }()
+			select {
+			case <-started:
+				cancel()
+			case <-time.After(2 * time.Second):
+				t.Fatal("request did not reach server")
+			}
+			select {
+			case err := <-result:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("Update() error = %v, want context.Canceled", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("Update did not return after cancellation")
+			}
+			select {
+			case <-canceled:
+			case <-time.After(2 * time.Second):
+				t.Fatal("server did not observe cancellation")
+			}
+			if _, err := os.Stat(w.cacheDir + "/weather.txt"); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expected no weather cache, stat error = %v", err)
+			}
+		})
 	}
 }
